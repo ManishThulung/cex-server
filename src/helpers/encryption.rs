@@ -19,18 +19,15 @@ pub fn encrypt_private_key(
 ) -> Result<String, AppError> {
   let cipher = Aes256Gcm::new_from_slice(encryption_key).map_err(|_| AppError::InvalidKey)?;
 
-  // Generate a cryptographically secure random nonce.
   let mut nonce_bytes = [0u8; NONCE_SIZE];
   OsRng.fill_bytes(&mut nonce_bytes);
 
   let nonce = Nonce::from_slice(&nonce_bytes);
 
-  // Encrypt private key.
   let ciphertext = cipher
     .encrypt(nonce, private_key.as_bytes())
     .map_err(|_| AppError::EncryptionFailed)?;
 
-  // Combine nonce + ciphertext.
   let mut encrypted_data = Vec::with_capacity(NONCE_SIZE + ciphertext.len());
 
   encrypted_data.extend_from_slice(&nonce_bytes);
@@ -54,12 +51,9 @@ pub fn decrypt_private_key(
 
   let cipher = Aes256Gcm::new_from_slice(encryption_key).map_err(|_| AppError::InvalidKey)?;
 
-  // Extract nonce.
   let (nonce_bytes, ciphertext) = encrypted_data.split_at(NONCE_SIZE);
-
   let nonce = Nonce::from_slice(nonce_bytes);
 
-  // Decrypt and verify authentication tag.
   let decrypted = cipher
     .decrypt(nonce, ciphertext)
     .map_err(|_| AppError::DecryptionFailed)?;

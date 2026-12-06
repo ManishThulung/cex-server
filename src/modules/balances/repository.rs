@@ -101,4 +101,29 @@ impl BalanceRepository {
     .fetch_optional(&self.db)
     .await
   }
+
+  /// Debits available balance.
+  ///
+  /// This must only be called by a trusted deposit/admin workflow.
+  pub async fn debit(
+    &self,
+    user_id: Uuid,
+    asset_id: i16,
+    amount: Decimal,
+  ) -> Result<Option<Balance>, sqlx::Error> {
+    sqlx::query_as::<_, Balance>(
+      r#"
+            UPDATE balances
+            SET locked = locked - $3,
+                updated_at = NOW()
+            WHERE user_id = $1 AND asset_id = $2 AND available >= $3
+            RETURNING user_id, asset_id, available, locked, updated_at
+            "#,
+    )
+    .bind(user_id)
+    .bind(asset_id)
+    .bind(amount)
+    .fetch_optional(&self.db)
+    .await
+  }
 }

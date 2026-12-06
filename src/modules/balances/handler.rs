@@ -1,26 +1,12 @@
 use crate::{
   errors::AppError,
-  helpers::{jwt::Claims, response::ApiResponse},
+  helpers::{extractor::get_user_id, response::ApiResponse},
   modules::balances::dto::CreditBalanceRequest,
   state::AppState,
 };
-
-use actix_web::{HttpMessage, HttpRequest, HttpResponse, web};
+use actix_web::{HttpRequest, HttpResponse, web};
 use serde_json::json;
-use uuid::Uuid;
 use validator::Validate;
-
-fn get_user_id(req: &HttpRequest) -> Result<Uuid, AppError> {
-  let claims = req
-    .extensions()
-    .get::<Claims>()
-    .cloned()
-    .ok_or(AppError::Unauthorized)?;
-
-  let user_id = Uuid::parse_str(&claims.sub).map_err(|_| AppError::Unauthorized)?;
-
-  Ok(user_id)
-}
 
 pub async fn get_balances(
   req: HttpRequest,
@@ -60,13 +46,11 @@ pub async fn get_balance(
       message: "Balance fetched successfully".to_string(),
       data: Some(balance),
     })),
-    Err(crate::modules::balances::service::BalanceError::NotFound) => {
-      Ok(HttpResponse::NotFound().json(ApiResponse::<()> {
-        success: false,
-        message: "Balance not found".to_string(),
-        data: None,
-      }))
-    }
+    Err(AppError::NotFound) => Ok(HttpResponse::NotFound().json(ApiResponse::<()> {
+      success: false,
+      message: "Balance not found".to_string(),
+      data: None,
+    })),
     Err(error) => {
       log::error!("Failed to fetch balance: {error}");
 
@@ -95,13 +79,11 @@ pub async fn create_balance(
       message: "Balance account created successfully".to_string(),
       data: Some(balance),
     })),
-    Err(crate::modules::balances::service::BalanceError::AssetNotFound) => {
-      Ok(HttpResponse::NotFound().json(ApiResponse::<()> {
-        success: false,
-        message: "Asset not found or inactive".to_string(),
-        data: None,
-      }))
-    }
+    Err(AppError::NotFound) => Ok(HttpResponse::NotFound().json(ApiResponse::<()> {
+      success: false,
+      message: "Asset not found or inactive".to_string(),
+      data: None,
+    })),
     Err(error) => {
       log::error!("Failed to create balance: {error}");
 
@@ -114,7 +96,6 @@ pub async fn create_balance(
   }
 }
 
-/// IMPORTANT:
 /// Only expose this through an admin-protected route or call it from
 /// a verified deposit-processing workflow.
 pub async fn credit_balance(
@@ -146,20 +127,16 @@ pub async fn credit_balance(
           "balance": balance
       })),
     })),
-    Err(crate::modules::balances::service::BalanceError::InvalidAmount) => {
-      Ok(HttpResponse::BadRequest().json(ApiResponse::<()> {
-        success: false,
-        message: "Amount must be greater than zero".to_string(),
-        data: None,
-      }))
-    }
-    Err(crate::modules::balances::service::BalanceError::AssetNotFound) => {
-      Ok(HttpResponse::NotFound().json(ApiResponse::<()> {
-        success: false,
-        message: "Asset not found or inactive".to_string(),
-        data: None,
-      }))
-    }
+    // Err(AppError::) => Ok(HttpResponse::BadRequest().json(ApiResponse::<()> {
+    //   success: false,
+    //   message: "Amount must be greater than zero".to_string(),
+    //   data: None,
+    // })),
+    Err(AppError::NotFound) => Ok(HttpResponse::NotFound().json(ApiResponse::<()> {
+      success: false,
+      message: "Asset not found or inactive".to_string(),
+      data: None,
+    })),
     Err(error) => {
       log::error!("Failed to credit balance: {error}");
 

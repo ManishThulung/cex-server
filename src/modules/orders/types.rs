@@ -18,7 +18,7 @@ pub fn opposite(side: OrderSide) -> OrderSide {
 #[derive(Debug, Clone)]
 pub struct RestingOrder {
   pub order_id: Uuid,
-  pub user_id: String,
+  pub user_id: Uuid,
   pub side: OrderSide,
   pub price: Decimal,
   pub original_volume: Decimal,
@@ -40,9 +40,9 @@ pub struct Trade {
   pub taker_order_id: Uuid,
   // Not exposed in API responses: don't leak counterparties to each other.
   #[serde(skip_serializing)]
-  pub maker_user_id: String,
+  pub maker_user_id: Uuid,
   #[serde(skip_serializing)]
-  pub taker_user_id: String,
+  pub taker_user_id: Uuid,
   pub executed_at: DateTime<Utc>,
 }
 
