@@ -25,8 +25,6 @@ impl SpotService {
         &request.image_url,
         &request.base_symbol,
         &request.quote_symbol,
-        request.is_visible,
-        request.status,
       )
       .await
       .map_err(AppError::from)
@@ -46,6 +44,20 @@ impl SpotService {
     })
   }
 
+  pub async fn find_by_symbol(&self, symbol: String) -> Result<Spot, AppError> {
+    self
+      .repository
+      .find_by_symbol(symbol)
+      .await
+      .map_err(|error| {
+        if matches!(error, sqlx::Error::RowNotFound) {
+          AppError::NotFound
+        } else {
+          AppError::from(error)
+        }
+      })
+  }
+
   pub async fn update(&self, id: Uuid, request: CreateSpotMarketRequest) -> Result<Spot, AppError> {
     self
       .repository
@@ -56,8 +68,6 @@ impl SpotService {
         &request.image_url,
         &request.base_symbol,
         &request.quote_symbol,
-        request.is_visible,
-        request.status,
       )
       .await
       .map_err(|error| {

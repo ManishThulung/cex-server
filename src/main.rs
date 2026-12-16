@@ -17,7 +17,9 @@ use server::{
       service::BalanceService,
     },
     keypair::{repository::KeyPairRepository, service::KeyPairService},
-    markets::spots::{repository::SpotRepository, service::SpotService},
+    markets::spots::{
+      repository::SpotRepository, routes::configure as configure_spot_routes, service::SpotService,
+    },
     orders::{engine::MatchingEngine, routes::configure as configure_order_routes},
     users::{
       repository::UserRepository, routes::configure as configure_user_routes, service::UserService,
@@ -103,6 +105,7 @@ async fn main() -> std::io::Result<()> {
           .configure(configure_order_routes)
           .configure(configure_auth_routes)
           .configure(configure_asset_routes)
+          .configure(configure_spot_routes)
           .configure(configure_balance_routes),
       )
   })

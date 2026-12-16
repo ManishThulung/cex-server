@@ -9,7 +9,7 @@ pub async fn create_spot(
   state: web::Data<AppState>,
   body: web::Json<CreateSpotMarketRequest>,
 ) -> Result<HttpResponse, AppError> {
-  // let spot = state.spots.create(body.into_inner()).await?;
+  state.spots.create(body.into_inner()).await?;
 
   Ok(HttpResponse::Created().json(ApiResponse::<()> {
     success: true,
@@ -18,28 +18,26 @@ pub async fn create_spot(
   }))
 }
 
-// pub async fn get_spots(state: web::Data<AppState>) -> Result<HttpResponse, AppError> {
-//   let spots = state.spots.find_all().await?;
+pub async fn get_spots(state: web::Data<AppState>) -> Result<HttpResponse, AppError> {
+  let spots = state.spots.find_all().await?;
 
-//   let response: Vec<ApiResponse> = spots.into_iter().map(ApiResponse<()>{
-//     success: true,
-//     message: String::from("Spot market created successfully"),
-//     data: None,
-//   }ollect();
-
-//   Ok(HttpResponse::Ok().json(response))
-// }
+  Ok(HttpResponse::Ok().json(ApiResponse {
+    success: true,
+    message: String::from("Spot market fetched successfully"),
+    data: Some(spots),
+  }))
+}
 
 pub async fn get_spot(
   state: web::Data<AppState>,
-  id: web::Path<Uuid>,
+  symbol: web::Path<String>,
 ) -> Result<HttpResponse, AppError> {
-  // let spot = state.spots.find_by_id(id.into_inner()).await?;
+  let spot = state.spots.find_by_symbol(symbol.into_inner()).await?;
 
-  Ok(HttpResponse::Ok().json(ApiResponse::<()> {
+  Ok(HttpResponse::Ok().json(ApiResponse {
     success: true,
     message: String::from("Spot market created successfully"),
-    data: None,
+    data: Some(spot),
   }))
 }
 

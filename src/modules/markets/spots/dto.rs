@@ -14,6 +14,4 @@ pub struct CreateSpotMarketRequest {
   pub base_symbol: String,
   #[validate(length(min = 1, max = 255))]
   pub quote_symbol: String,
-  pub is_visible: bool,
-  pub status: OrderbookStatus,
 }
