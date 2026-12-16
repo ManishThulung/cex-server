@@ -1,2 +1,1 @@
 DROP TABLE IF EXISTS assets;
-DROP TABLE IF EXISTS balances;

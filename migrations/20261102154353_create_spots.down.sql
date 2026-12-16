@@ -1,1 +1,2 @@
 DROP TABLE IF EXISTS spots;
+DROP TABLE IF EXISTS balances;

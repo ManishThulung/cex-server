@@ -1,4 +1,3 @@
-use crate::modules::markets::spots::model::OrderbookStatus;
 use serde::Deserialize;
 use validator::Validate;
 

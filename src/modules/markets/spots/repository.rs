@@ -1,7 +1,6 @@
+use crate::modules::markets::spots::model::Spot;
 use sqlx::PgPool;
 use uuid::Uuid;
-
-use crate::modules::markets::spots::model::{OrderbookStatus, Spot};
 
 #[derive(Clone)]
 pub struct SpotRepository {
