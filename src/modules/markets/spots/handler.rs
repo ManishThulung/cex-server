@@ -36,7 +36,7 @@ pub async fn get_spot(
 
   Ok(HttpResponse::Ok().json(ApiResponse {
     success: true,
-    message: String::from("Spot market created successfully"),
+    message: String::from("Spot market fetched successfully"),
     data: Some(spot),
   }))
 }

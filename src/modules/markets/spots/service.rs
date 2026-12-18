@@ -1,7 +1,10 @@
 use super::repository::SpotRepository;
 use crate::{
   errors::AppError,
-  modules::markets::spots::{dto::CreateSpotMarketRequest, model::Spot},
+  modules::markets::spots::{
+    dto::CreateSpotMarketRequest,
+    model::{Spot, SpotDetail},
+  },
 };
 use uuid::Uuid;
 
@@ -23,14 +26,14 @@ impl SpotService {
         &request.name,
         &request.symbol,
         &request.image_url,
-        &request.base_symbol,
-        &request.quote_symbol,
+        request.base_asset_id,
+        request.quote_asset_id,
       )
       .await
       .map_err(AppError::from)
   }
 
-  pub async fn find_all(&self) -> Result<Vec<Spot>, AppError> {
+  pub async fn find_all(&self) -> Result<Vec<SpotDetail>, AppError> {
     Ok(self.repository.find_all().await?)
   }
 
@@ -44,7 +47,7 @@ impl SpotService {
     })
   }
 
-  pub async fn find_by_symbol(&self, symbol: String) -> Result<Spot, AppError> {
+  pub async fn find_by_symbol(&self, symbol: String) -> Result<SpotDetail, AppError> {
     self
       .repository
       .find_by_symbol(symbol)
@@ -58,26 +61,26 @@ impl SpotService {
       })
   }
 
-  pub async fn update(&self, id: Uuid, request: CreateSpotMarketRequest) -> Result<Spot, AppError> {
-    self
-      .repository
-      .update(
-        id,
-        &request.name,
-        &request.symbol,
-        &request.image_url,
-        &request.base_symbol,
-        &request.quote_symbol,
-      )
-      .await
-      .map_err(|error| {
-        if matches!(error, sqlx::Error::RowNotFound) {
-          AppError::NotFound
-        } else {
-          AppError::from(error)
-        }
-      })
-  }
+  // pub async fn update(&self, id: Uuid, request: CreateSpotMarketRequest) -> Result<Spot, AppError> {
+  //   self
+  //     .repository
+  //     .update(
+  //       id,
+  //       &request.name,
+  //       &request.symbol,
+  //       &request.image_url,
+  //       &request.base_symbol,
+  //       &request.quote_symbol,
+  //     )
+  //     .await
+  //     .map_err(|error| {
+  //       if matches!(error, sqlx::Error::RowNotFound) {
+  //         AppError::NotFound
+  //       } else {
+  //         AppError::from(error)
+  //       }
+  //     })
+  // }
 
   pub async fn delete(&self, id: Uuid) -> Result<(), AppError> {
     let deleted = self.repository.delete(id).await?;

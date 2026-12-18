@@ -1,4 +1,4 @@
-use crate::modules::markets::spots::model::Spot;
+use crate::modules::markets::spots::model::{Spot, SpotDetail};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -18,33 +18,54 @@ impl SpotRepository {
     name: &str,
     symbol: &str,
     image_url: &str,
-    base_symbol: &str,
-    quote_symbol: &str,
+    base_asset_id: i16,
+    quote_asset_id: i16,
   ) -> Result<Spot, sqlx::Error> {
     sqlx::query_as::<_, Spot>(
       r#"
-        INSERT INTO spots (id, name, symbol, image_url, base_symbol, quote_symbol)
+        INSERT INTO spots (id, name, symbol, image_url, base_asset_id, quote_asset_id)
         VALUES ($1, $2, $3, $4, $5, $6)
-        RETURNING id, name, symbol, image_url, base_symbol, quote_symbol, is_visible
+        RETURNING id, name, symbol, image_url, base_asset_id, quote_asset_id, is_visible
         "#,
     )
     .bind(id)
     .bind(name)
     .bind(symbol)
     .bind(image_url)
-    .bind(base_symbol)
-    .bind(quote_symbol)
+    .bind(base_asset_id)
+    .bind(quote_asset_id)
     .fetch_one(&self.pool)
     .await
   }
 
-  pub async fn find_all(&self) -> Result<Vec<Spot>, sqlx::Error> {
-    sqlx::query_as::<_, Spot>(
+  pub async fn find_all(&self) -> Result<Vec<SpotDetail>, sqlx::Error> {
+    sqlx::query_as::<_, SpotDetail>(
       r#"
-            SELECT id, name, symbol, image_url, base_symbol, quote_symbol, is_visible, status, created_at, updated_at
-            FROM spots
-            ORDER BY created_at DESC, id DESC
-            LIMIT 100
+            SELECT
+            s.id,
+            s.name,
+            s.symbol,
+            s.image_url,
+            json_build_object(
+                'id', base.id,
+                'symbol', base.symbol,
+                'decimals', base.decimals
+            ) AS base_asset,
+            json_build_object(
+                'id', quote.id,
+                'symbol', quote.symbol,
+                'decimals', quote.decimals
+            ) AS quote_asset,
+            s.is_visible,
+            s.created_at,
+            s.updated_at
+            FROM spots s
+            INNER JOIN assets base
+                ON base.id = s.base_asset_id
+            INNER JOIN assets quote
+                ON quote.id = s.quote_asset_id
+            ORDER BY s.created_at DESC, s.id DESC
+            LIMIT 100;
             "#,
     )
     .fetch_all(&self.pool)
@@ -53,24 +74,68 @@ impl SpotRepository {
 
   pub async fn find_by_id(&self, id: Uuid) -> Result<Spot, sqlx::Error> {
     sqlx::query_as::<_, Spot>(
-      r#"
-            SELECT id, name, symbol, image_url, base_symbol, quote_symbol, is_visible, created_at, updated_at
-            FROM spots
-            WHERE id = $1
-            "#,
+      r#"            
+            SELECT
+            s.id,
+            s.name,
+            s.symbol,
+            s.image_url,
+            json_build_object(
+                'id', base.id,
+                'symbol', base.symbol,
+                'decimals', base.decimals
+            ) AS base_asset,
+            json_build_object(
+                'id', quote.id,
+                'symbol', quote.symbol,
+                'decimals', quote.decimals
+            ) AS quote_asset,
+            s.is_visible,
+            s.status,
+            s.created_at,
+            s.updated_at
+            FROM spots s
+            INNER JOIN assets base
+                ON base.id = s.base_asset_id
+            INNER JOIN assets quote
+                ON quote.id = s.quote_asset_id
+            where id=$1
+          "#,
     )
     .bind(id)
     .fetch_one(&self.pool)
     .await
   }
 
-  pub async fn find_by_symbol(&self, symbol: String) -> Result<Spot, sqlx::Error> {
-    sqlx::query_as::<_, Spot>(
-      r#"
-            SELECT id, name, symbol, image_url, base_symbol, quote_symbol, is_visible, created_at, updated_at
-            FROM spots
-            WHERE symbol = $1
-            "#,
+  pub async fn find_by_symbol(&self, symbol: String) -> Result<SpotDetail, sqlx::Error> {
+    sqlx::query_as::<_, SpotDetail>(
+      r#"            
+            SELECT
+            s.id,
+            s.name,
+            s.symbol,
+            s.image_url,
+            json_build_object(
+                'id', base.id,
+                'symbol', base.symbol,
+                'decimals', base.decimals
+            ) AS base_asset,
+            json_build_object(
+                'id', quote.id,
+                'symbol', quote.symbol,
+                'decimals', quote.decimals
+            ) AS quote_asset,
+            s.is_visible,
+            s.status,
+            s.created_at,
+            s.updated_at
+            FROM spots s
+            INNER JOIN assets base
+                ON base.id = s.base_asset_id
+            INNER JOIN assets quote
+                ON quote.id = s.quote_asset_id
+            where s.symbol=$1
+          "#,
     )
     .bind(symbol)
     .fetch_one(&self.pool)

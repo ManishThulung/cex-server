@@ -23,8 +23,8 @@ pub struct CreateOrderRequest {
   #[validate(custom(function = "validate_positive_decimal"))]
   pub price: Decimal,
 
-  // #[validate(custom(function = "validate_positive_decimal"))]
-  pub asset_id: i16,
+  #[validate(length(min = 1, max = 255))]
+  pub symbol: String,
 
   pub side: OrderSide,
 }

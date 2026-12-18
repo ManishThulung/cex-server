@@ -1,7 +1,11 @@
 use crate::{
   errors::AppError,
   helpers::{extractor::get_user_id, response::ApiResponse},
-  modules::orders::dto::{CreateOrderRequest, OrderParams},
+  modules::orders::{
+    dto::{CreateOrderRequest, OrderParams, OrderSide},
+    settlement::{TakerOrder, lock_funds, lock_requirement, settle_trades, unlock_funds},
+    types::OrderStatus,
+  },
   state::AppState,
 };
 use actix_web::{HttpRequest, HttpResponse, web};
@@ -17,20 +21,26 @@ pub async fn create_order(
 
   let order_id = Uuid::new_v4();
   let payload = body.into_inner();
+  let spot = state.spots.find_by_symbol(payload.symbol).await?;
+  let (lock_asset_id, lock_amount) = lock_requirement(
+    payload.side,
+    payload.price,
+    payload.volume,
+    spot.base_asset.id,
+    spot.quote_asset.id,
+  );
 
-  ////// this can lead to race conditions if multiple orders are placed at the same time,
-  //// so update the balance directly (apply row level locks)
-  let balance = state
-    .balances
-    .get_balance(user_id, payload.asset_id)
-    .await?;
-  if balance.available < payload.volume * payload.price {
+  let mut tx = state.db.begin().await?;
+  let locked = lock_funds(&mut tx, user_id, lock_asset_id, lock_amount).await?;
+  if !locked {
+    // `tx` is dropped here -> rollback; there is nothing to undo.
     return Ok(HttpResponse::BadRequest().json(ApiResponse::<()> {
       success: false,
       message: String::from("insufficient balance"),
       data: None,
     }));
   }
+  tx.commit().await?;
 
   let result = {
     let mut orderbook = state.orderbook.lock().unwrap();
@@ -43,26 +53,62 @@ pub async fn create_order(
     )
   };
 
-  match result {
-    Ok(place_result) => {
-      // trade happened, update balances for both maker and taker
-      if !place_result.trades.is_empty() {}
-      Ok(HttpResponse::Created().json(ApiResponse {
-        success: true,
-        message: String::from("order created successfully"),
-        data: Some(json!({
-          "order_id": order_id,
-          "trades": place_result.trades,
-          // "remaining_volume": place_result.remaining_volume,
-        })),
-      }))
+  let place_result = match result {
+    Ok(r) => r,
+    Err(error) => {
+      let mut tx = state.db.begin().await?;
+      unlock_funds(&mut tx, user_id, lock_asset_id, lock_amount).await?;
+      tx.commit().await?;
+      return Ok(HttpResponse::BadRequest().json(ApiResponse::<()> {
+        success: false,
+        message: format!("Failed to create order: {error:?}"),
+        data: None,
+      }));
     }
-    Err(error) => Ok(HttpResponse::BadRequest().json(ApiResponse::<()> {
-      success: false,
-      message: format!("Failed to create order: {error:?}"),
-      data: None,
-    })),
+  };
+
+  let taker = TakerOrder {
+    user_id,
+    order_id,
+    side: payload.side,
+    limit_price: payload.price,
+  };
+
+  let release_self_prevented_leftover =
+    place_result.status == OrderStatus::SelfTradePrevented && !place_result.remaining.is_zero();
+
+  let mut tx = state.db.begin().await?;
+  settle_trades(
+    &mut tx,
+    spot.base_asset.id,
+    spot.quote_asset.id,
+    &taker,
+    &place_result.trades,
+  )
+  .await?;
+  if release_self_prevented_leftover {
+    let (release_asset_id, release_amount) = lock_requirement(
+      payload.side,
+      payload.price,
+      payload.volume,
+      spot.base_asset.id,
+      spot.quote_asset.id,
+    );
+    unlock_funds(&mut tx, user_id, release_asset_id, release_amount).await?;
   }
+  tx.commit().await?;
+
+  Ok(HttpResponse::Created().json(ApiResponse {
+    success: true,
+    message: String::from("order created successfully"),
+    data: Some(json!({
+      "order_id": order_id,
+      "status": place_result.status,
+      "filled": place_result.filled,
+      "remaining": place_result.remaining,
+      "trades": place_result.trades,
+    })),
+  }))
 }
 
 pub async fn delete_order(

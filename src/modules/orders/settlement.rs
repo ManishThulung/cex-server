@@ -20,11 +20,11 @@ use sqlx::PgConnection;
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Copy)]
-pub struct Market {
-  pub base_asset_id: i16,
-  pub quote_asset_id: i16,
-}
+// #[derive(Debug, Clone, Copy)]
+// pub struct Market {
+//   pub base_asset_id: i16,
+//   pub quote_asset_id: i16,
+// }
 
 /// The incoming order as the user submitted it.
 #[derive(Debug, Clone, Copy)]
@@ -36,24 +36,18 @@ pub struct TakerOrder {
   pub limit_price: Decimal,
 }
 
-/// Which asset, and how much of it, an order must reserve.
-/// Use the same function for lock, cancel-unlock and leftover-unlock so the
-/// amounts always match exactly.
 pub fn lock_requirement(
-  market: &Market,
   side: OrderSide,
   price: Decimal,
   volume: Decimal,
+  base_asset_id: i16,
+  quote_asset_id: i16,
 ) -> (i16, Decimal) {
   match side {
-    OrderSide::Buy => (market.quote_asset_id, price * volume),
-    OrderSide::Sell => (market.base_asset_id, volume),
+    OrderSide::Buy => (quote_asset_id, price * volume),
+    OrderSide::Sell => (base_asset_id, volume),
   }
 }
-
-// ---------------------------------------------------------------------------
-// Lock / unlock (before and around the engine call)
-// ---------------------------------------------------------------------------
 
 /// Atomically move `amount` from available to locked.
 /// Returns false if the user doesn't have enough (nothing is changed).
@@ -63,7 +57,7 @@ pub async fn lock_funds(
   user_id: Uuid,
   asset_id: i16,
   amount: Decimal,
-  order_id: Uuid,
+  // order_id: Uuid,
 ) -> Result<bool, sqlx::Error> {
   let after: Option<(Decimal, Decimal)> = sqlx::query_as(
     "UPDATE balances
@@ -99,14 +93,12 @@ pub async fn lock_funds(
   }
 }
 
-/// Move `amount` from locked back to available (order rejected, cancelled,
-/// or its unfilled remainder dropped).
 pub async fn unlock_funds(
   conn: &mut PgConnection,
   user_id: Uuid,
   asset_id: i16,
   amount: Decimal,
-  order_id: Uuid,
+  // order_id: Uuid,
 ) -> Result<(), sqlx::Error> {
   // RowNotFound here means locked < amount: the lock accounting is broken.
   // Failing loudly (and rolling back) is right.
@@ -142,16 +134,22 @@ pub async fn unlock_funds(
 /// unfilled remainder is dropped (not rested), so its reservation goes back.
 pub async fn release_unfilled_lock(
   conn: &mut PgConnection,
-  market: &Market,
+  base_asset_id: i16,
+  quote_asset_id: i16,
   taker: &TakerOrder,
   result: &PlaceResult,
 ) -> Result<(), sqlx::Error> {
   if result.status != OrderStatus::SelfTradePrevented || result.remaining.is_zero() {
     return Ok(());
   }
-  let (asset_id, amount) =
-    lock_requirement(market, taker.side, taker.limit_price, result.remaining);
-  unlock_funds(conn, taker.user_id, asset_id, amount, taker.order_id).await
+  let (asset_id, amount) = lock_requirement(
+    taker.side,
+    taker.limit_price,
+    result.remaining,
+    base_asset_id,
+    quote_asset_id,
+  );
+  unlock_funds(conn, taker.user_id, asset_id, amount).await
 }
 
 // ---------------------------------------------------------------------------
@@ -169,7 +167,8 @@ pub async fn release_unfilled_lock(
 ///           quote available += p * qty
 pub async fn settle_trades(
   conn: &mut PgConnection,
-  market: &Market,
+  base_asset_id: i16,
+  quote_asset_id: i16,
   taker: &TakerOrder,
   trades: &[Trade],
 ) -> Result<(), sqlx::Error> {
@@ -182,8 +181,8 @@ pub async fn settle_trades(
   let mut keys: BTreeSet<(Uuid, i16)> = BTreeSet::new();
   for t in trades {
     for user in [t.taker_user_id, t.maker_user_id] {
-      keys.insert((user, market.base_asset_id));
-      keys.insert((user, market.quote_asset_id));
+      keys.insert((user, base_asset_id));
+      keys.insert((user, quote_asset_id));
     }
   }
   for (user_id, asset_id) in &keys {
@@ -206,8 +205,8 @@ pub async fn settle_trades(
     )
     .bind(t.trade_id)
     .bind(t.seq as i64)
-    .bind(market.base_asset_id)
-    .bind(market.quote_asset_id)
+    .bind(base_asset_id)
+    .bind(quote_asset_id)
     .bind(t.taker_order_id)
     .bind(t.maker_order_id)
     .bind(t.taker_user_id)
@@ -237,7 +236,7 @@ pub async fn settle_trades(
     let cost = t.price * t.volume;
     let locked_cost = buyer_limit * t.volume;
     let refund = locked_cost - cost;
-    let (base, quote) = (market.base_asset_id, market.quote_asset_id);
+    let (base, quote) = (base_asset_id, quote_asset_id);
 
     apply_delta(
       conn,
