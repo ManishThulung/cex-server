@@ -2,7 +2,7 @@ use crate::{
   errors::AppError,
   helpers::{extractor::get_user_id, response::ApiResponse},
   modules::orders::{
-    dto::{CreateOrderRequest, OrderParams, OrderSide},
+    dto::{CreateOrderRequest, OrderParams},
     settlement::{TakerOrder, lock_funds, lock_requirement, settle_trades, unlock_funds},
     types::OrderStatus,
   },
@@ -118,6 +118,7 @@ pub async fn delete_order(
 ) -> Result<HttpResponse, AppError> {
   let user_id = get_user_id(&req)?;
 
+  // todo: release fund
   let result = {
     let mut orderbook = state.orderbook.lock().unwrap();
     orderbook.cancel_order(path.order_id, user_id)

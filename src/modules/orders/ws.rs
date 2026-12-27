@@ -1,98 +1,79 @@
-// use actix::{Actor, ActorContext, AsyncContext, StreamHandler};
+use std::time::{Duration, Instant};
 
-// use actix_web::{Error, HttpRequest, HttpResponse, web};
+use actix::{Actor, ActorContext, AsyncContext, StreamHandler};
+use actix_web::{Error, HttpRequest, HttpResponse, web};
+use actix_web_actors::ws;
+use serde_json::json;
 
-// use actix_web_actors::ws;
+use crate::state::AppState;
 
-// use tokio::sync::broadcast;
-// use tokio_stream::wrappers::{BroadcastStream, errors::BroadcastStreamRecvError};
+/// How often the current orders are pushed to each client.
+const PUSH_INTERVAL: Duration = Duration::from_secs(2);
+/// Drop the connection if the client has been silent for this long.
+const CLIENT_TIMEOUT: Duration = Duration::from_secs(10);
 
-// use super::service::OrderEvent;
+pub struct OrderWs {
+  state: web::Data<AppState>,
+  last_seen: Instant,
+}
 
-// pub struct OrderWs {
-//   receiver: Option<broadcast::Receiver<OrderEvent>>,
-// }
+impl OrderWs {
+  fn new(state: web::Data<AppState>) -> Self {
+    Self {
+      state,
+      last_seen: Instant::now(),
+    }
+  }
 
-// impl OrderWs {
-//   pub fn new(receiver: broadcast::Receiver<OrderEvent>) -> Self {
-//     Self {
-//       receiver: Some(receiver),
-//     }
-//   }
-// }
+  /// Send the same data as `GET /orders`.
+  fn push_orders(&self, ctx: &mut ws::WebsocketContext<Self>) {
+    // The lock is released at the end of this statement, before serializing.
+    let depth = self.state.orderbook.lock().unwrap().depth();
+    ctx.text(json!({ "event": "orders", "data": depth }).to_string());
+  }
+}
 
-// impl Actor for OrderWs {
-//   type Context = ws::WebsocketContext<Self>;
+impl Actor for OrderWs {
+  type Context = ws::WebsocketContext<Self>;
 
-//   fn started(&mut self, ctx: &mut Self::Context) {
-//     if let Some(receiver) = self.receiver.take() {
-//       ctx.add_stream(BroadcastStream::new(receiver));
-//     }
-//   }
-// }
+  fn started(&mut self, ctx: &mut Self::Context) {
+    // Send once right away so the client doesn't wait for the first tick.
+    self.push_orders(ctx);
 
-// // Handle messages received from the broadcast channel.
-// impl StreamHandler<Result<OrderEvent, BroadcastStreamRecvError>> for OrderWs {
-//   fn handle(
-//     &mut self,
-//     event: Result<OrderEvent, BroadcastStreamRecvError>,
-//     ctx: &mut Self::Context,
-//   ) {
-//     match event {
-//       Ok(event) => {
-//         let message = serde_json::json!({
-//             "event": event.event,
-//             "data": event.data,
-//         });
+    ctx.run_interval(PUSH_INTERVAL, |actor, ctx| {
+      if actor.last_seen.elapsed() > CLIENT_TIMEOUT {
+        ctx.stop();
+        return;
+      }
+      // Browsers answer pings automatically, which keeps `last_seen` fresh.
+      ctx.ping(b"");
+      actor.push_orders(ctx);
+    });
+  }
+}
 
-//         ctx.text(message.to_string());
-//       }
+impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for OrderWs {
+  fn handle(&mut self, message: Result<ws::Message, ws::ProtocolError>, ctx: &mut Self::Context) {
+    self.last_seen = Instant::now();
 
-//       Err(BroadcastStreamRecvError::Lagged(_)) => {
-//         // The client fell behind and missed messages.
-//         // It should refresh its order data through REST.
-//       }
-//     }
-//   }
-// }
+    match message {
+      Ok(ws::Message::Ping(payload)) => ctx.pong(&payload),
+      Ok(ws::Message::Close(reason)) => {
+        ctx.close(reason);
+        ctx.stop();
+      }
+      // Push-only connection: anything else from the client is ignored.
+      Ok(_) => {}
+      Err(_) => ctx.stop(),
+    }
+  }
+}
 
-// // Handle messages received directly from the WebSocket client.
-// impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for OrderWs {
-//   fn handle(&mut self, message: Result<ws::Message, ws::ProtocolError>, ctx: &mut Self::Context) {
-//     match message {
-//       Ok(ws::Message::Ping(message)) => {
-//         ctx.pong(&message);
-//       }
-
-//       Ok(ws::Message::Close(reason)) => {
-//         ctx.close(reason);
-//         ctx.stop();
-//       }
-
-//       Ok(ws::Message::Text(_)) => {
-//         // This connection currently receives order events.
-//         // Client commands can be implemented separately.
-//       }
-
-//       Ok(ws::Message::Pong(_))
-//       | Ok(ws::Message::Binary(_))
-//       | Ok(ws::Message::Continuation(_))
-//       | Ok(ws::Message::Nop) => {}
-
-//       Err(_) => {
-//         ctx.stop();
-//       }
-//     }
-//   }
-// }
-
-// // WebSocket endpoint.
-// pub async fn order_ws(
-//   req: HttpRequest,
-//   stream: web::Payload,
-//   state: web::Data<crate::state::AppState>,
-// ) -> Result<HttpResponse, Error> {
-//   let receiver = state.orders.subscribe();
-
-//   ws::start(OrderWs::new(receiver), &req, stream)
-// }
+/// `GET /api/v1/orders/ws`
+pub async fn order_ws(
+  req: HttpRequest,
+  stream: web::Payload,
+  state: web::Data<AppState>,
+) -> Result<HttpResponse, Error> {
+  ws::start(OrderWs::new(state), &req, stream)
+}
