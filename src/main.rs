@@ -20,7 +20,11 @@ use server::{
     markets::spots::{
       repository::SpotRepository, routes::configure as configure_spot_routes, service::SpotService,
     },
-    orders::{engine::MatchingEngine, routes::configure as configure_order_routes},
+    orders::{
+      engine::MatchingEngine,
+      markets::{MarketRegistry, MarketStatus},
+      routes::configure as configure_order_routes,
+    },
     users::{
       repository::UserRepository, routes::configure as configure_user_routes, service::UserService,
     },
@@ -55,8 +59,17 @@ async fn main() -> std::io::Result<()> {
   let assets = AssetService::new(AssetRepository::new(db_pool.clone()));
   let balances = BalanceService::new(BalanceRepository::new(db_pool.clone()));
   let orderbook = Arc::new(Mutex::new(MatchingEngine::new()));
+  let markets = Arc::new(MarketRegistry::new());
 
   let redis = RedisService::new(redis_pool);
+
+  for spot in spots
+    .find_all()
+    .await
+    .map_err(|e| std::io::Error::other(format!("failed to load markets: {e}")))?
+  {
+    markets.register(spot.id, MarketStatus::Active);
+  }
 
   let state = web::Data::new(AppState {
     config: config.clone(),
@@ -68,6 +81,7 @@ async fn main() -> std::io::Result<()> {
     keypair,
     assets,
     balances,
+    markets,
 
     redis,
   });

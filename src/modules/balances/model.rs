@@ -11,4 +11,5 @@ pub struct Balance {
   pub available: Decimal,
   pub locked: Decimal,
   pub updated_at: DateTime<Utc>,
+  pub symbol: String,
 }

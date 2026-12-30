@@ -18,8 +18,10 @@ impl BalanceRepository {
   pub async fn find_all_by_user(&self, user_id: Uuid) -> Result<Vec<Balance>, sqlx::Error> {
     sqlx::query_as::<_, Balance>(
       r#"
-            SELECT user_id, asset_id, available, locked, updated_at
-            FROM balances
+            SELECT b.user_id, b.asset_id, b.available, b.locked, b.updated_at, a.symbol
+            FROM balances b
+            INNER JOIN assets a
+            ON b.asset_id = a.id
             WHERE user_id = $1
             ORDER BY asset_id ASC
             "#,

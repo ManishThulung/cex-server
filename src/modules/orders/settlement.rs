@@ -343,9 +343,10 @@ async fn write_ledger(
 ) -> Result<(), sqlx::Error> {
   sqlx::query(
     "INSERT INTO balance_ledger
-       (user_id, asset_id, available, locked)
-     VALUES ($1, $2, $3, $4)",
+       (id, user_id, asset_id, available, locked)
+     VALUES ($1, $2, $3, $4, $5)",
   )
+  .bind(Uuid::new_v4())
   .bind(user_id)
   .bind(asset_id)
   .bind(available)
